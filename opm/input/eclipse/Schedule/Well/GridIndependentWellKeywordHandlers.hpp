@@ -24,36 +24,11 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include <array>
-#include <optional>
 
 namespace Opm {
 
 //! \brief Obtain a list of grid independent well keyword handlers.
 std::vector<std::pair<std::string,KeywordHandlers::handler_function>> getGridIndependentWellKeywordHandlers();
-
-/// Points of a branch trajectory in an interval, and their measured depths.
-/// The end points of the interval are interpolated.
-///
-/// \param[in] coords Trajectory X/Y/Z coordinate columns of a single branch.
-///
-/// \param[in] mds Trajectory measured depths of a single branch.
-///
-/// \param[in] top_opt Measured depth at which the interval starts.
-/// Defaults to the start of the branch trajectory.
-///
-/// \param[in] bot_opt Measured depth at which the interval ends.  Defaults
-/// to the end of the branch trajectory.
-///
-/// \pre The interval lies within the branch trajectory and its start does
-/// not exceed its end.
-///
-/// \return Trajectory points of the interval and their measured depths.
-std::pair<std::vector<std::array<double, 3>>, std::vector<double>>
-trajectoryPoints(const std::array<std::vector<double>, 3>& coords,
-                 const std::vector<double>&                mds,
-                 std::optional<double>                     top_opt = std::nullopt,
-                 std::optional<double>                     bot_opt = std::nullopt);
 
 }
 
