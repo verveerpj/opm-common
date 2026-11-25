@@ -45,6 +45,9 @@ std::vector<std::pair<std::string,KeywordHandlers::handler_function>> getGridInd
 /// \param[in] bot_opt Measured depth at which the interval ends.  Defaults
 /// to the end of the branch trajectory.
 ///
+/// \pre The interval lies within the branch trajectory and its start does
+/// not exceed its end.
+///
 /// \return Trajectory points of the interval and their measured depths.
 std::pair<std::vector<std::array<double, 3>>, std::vector<double>>
 trajectoryPoints(const std::array<std::vector<double>, 3>& coords,
