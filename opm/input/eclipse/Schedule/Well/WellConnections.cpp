@@ -35,6 +35,7 @@
 #include <opm/input/eclipse/EclipseState/Grid/GridDims.hpp>
 
 #include <opm/input/eclipse/Schedule/ScheduleGrid.hpp>
+#include <opm/input/eclipse/Schedule/MSW/Compsegs.hpp>
 #include <opm/input/eclipse/Schedule/Well/Connection.hpp>
 #include <opm/input/eclipse/Schedule/Well/TrackOrderingTSP.hpp>
 #include <opm/input/eclipse/Schedule/Well/WDFAC.hpp>
@@ -67,6 +68,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -980,18 +982,14 @@ The cell ({},{},{}) in well {} is not active and the connection will be ignored)
         const auto& trajectory_grid = grid.get_trajectory_grid();
 
         // Calulate the x,y,z coordinates of the begin and end of a perforation
-        const auto [points, measured_depths] =
-            trajectoryPoints(this->coord.at(branch), mds,
-                             interval.top, interval.bottom);
-
-        wellTraj.wellPathPoints = points;
-        wellTraj.wellPathMDs = measured_depths;
+        const auto [points, path_mds] = trajectoryPoints(this->coord.at(branch), mds,
+                                                         interval.top, interval.bottom);
 
         // This gives the intersected grid cells, the measured depths at
         // which the trajectory enters and leaves them, and the lengths of
         // the trajectory in them.
-        const auto intersections = trajectory_grid.crossings(points, measured_depths);
-        wellTraj.intersections = intersections;
+        const auto intersections = trajectory_grid.crossings(points, path_mds);
+        wellTraj.trajectoryConnections.clear();
 
         // The trajectory may enter the same cell more than once.  Collect
         // the pieces of the trajectory in each cell, with the cells in the
@@ -1147,6 +1145,21 @@ The interval from {:g} to {:g} of branch {} of well {} yields a zero or non-repr
                 ctf_props.Ke = std::sqrt(K[0] * K[1]);
             }
 
+            for (const auto is : pieces) {
+                const auto& piece = intersections[is];
+                const double center_md = 0.5 * (piece.startMD + piece.endMD);
+
+                wellTraj.trajectoryConnections.push_back({
+                    .branch = branch,
+                    .startMD = piece.startMD,
+                    .endMD = piece.endMD,
+                    .centerTVD = linearInterpolation(this->md.at(branch),
+                                                    this->coord.at(branch)[2],
+                                                    center_md),
+                    .ijk = { ijk[0], ijk[1], ijk[2] },
+                });
+            }
+
             const auto contribution = Connection::IntervalContribution {
                 .interval = interval,
                 .kind = ctf_kind,
@@ -1174,6 +1187,7 @@ The interval from {:g} to {:g} of branch {} of well {} yields a zero or non-repr
                 const auto compl_num = prev->complnum();
                 const auto css_ind = prev->sort_value();
                 const auto conSegNo = prev->segment();
+                const auto center_depth = prev->depth();
                 const auto perf_range = prev->perf_range();
                 const auto thermal_length = prev->thermalLength();
 
@@ -1234,7 +1248,9 @@ Cell ({},{},{}) of well {} is perforated by several COMPTRAJ intervals. The inte
                     css_ind, defaultSatTable
                 };
 
-                prev->updateSegment(conSegNo, cell.depth, thermal_length,
+                // An attached connection keeps the depth of its attachment,
+                // unless this record's crossing replaces it.
+                prev->updateSegment(conSegNo, center_depth, thermal_length,
                                     css_ind, perf_range);
 
                 for (const auto& other : others) {
@@ -1243,6 +1259,12 @@ Cell ({},{},{}) of well {} is perforated by several COMPTRAJ intervals. The inte
                 prev->addIntervalContribution(contribution);
             }
         }
+
+        // Cell grouping above is only for transmissibility calculations.
+        // Keep one COMPSEGS row for every trajectory crossing, in MD order.
+        std::ranges::stable_sort(wellTraj.trajectoryConnections, {},
+                                 [](const Compsegs::TrajectoryConnection& connection)
+                                 { return std::tie(connection.startMD, connection.endMD); });
 
         // The old interval's contributions were removed before adding its
         // replacements. Warn about and remove connections that now have no
