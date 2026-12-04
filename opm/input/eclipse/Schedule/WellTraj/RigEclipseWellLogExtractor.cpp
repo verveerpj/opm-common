@@ -27,8 +27,6 @@
 
 #include <opm/input/eclipse/EclipseState/Grid/EclipseGrid.hpp>
 
-#include <opm/input/eclipse/Schedule/ScheduleGrid.hpp>
-
 #include <external/resinsight/ReservoirDataModel/RigWellLogExtractionTools.h>
 #include <external/resinsight/ReservoirDataModel/RigWellPath.h>
 #include <external/resinsight/ReservoirDataModel/cvfGeometryTools.h>
@@ -40,6 +38,7 @@
 #include <external/resinsight/LibGeometry/cvfBoundingBox.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <map>
@@ -356,11 +355,7 @@ void RigEclipseWellLogExtractor::buildCellSearchTree()
 {
     if (m_cellSearchTree.isNull()) {
 
-        auto nx = m_grid.getNX();
-        auto ny = m_grid.getNY();
-        auto nz = m_grid.getNZ();
-
-        std::size_t cellCount = nx * ny * nz;
+        std::size_t cellCount = m_grid.getCartesianSize();
         std::vector<std::size_t>           cellIndicesForBoundingBoxes;
         std::vector<cvf::BoundingBox> cellBoundingBoxes;
 

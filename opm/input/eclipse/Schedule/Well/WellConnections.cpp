@@ -51,13 +51,7 @@
 #include <opm/input/eclipse/Parser/ParserKeywords/C.hpp>
 #include <opm/input/eclipse/Parser/ParserKeywords/W.hpp>
 
-#include <external/resinsight/LibCore/cvfVector3.h>
-#include <external/resinsight/ReservoirDataModel/RigHexIntersectionTools.h>
-#include <external/resinsight/ReservoirDataModel/RigWellLogExtractionTools.h>
-#include <external/resinsight/ReservoirDataModel/RigWellLogExtractor.h>
-#include <external/resinsight/ReservoirDataModel/RigWellPath.h>
-
-#include "../WellTraj/RigEclipseWellLogExtractor.hpp"
+#include <opm/input/eclipse/Schedule/WellTraj/TrajectoryGrid.hpp>
 #include "WellTrajInfo.hpp"
 
 #include <algorithm>
@@ -66,6 +60,7 @@
 #include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <map>
 #include <numbers>
 #include <optional>
 #include <ranges>
@@ -74,7 +69,6 @@
 #include <string>
 #include <string_view>
 #include <tuple>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -242,7 +236,7 @@ Connection ({},{},{}) (direction '{}') for well {} ignored because
     // ResInsight's calculateCellMainDirection: compare fractions of the cell
     // crossed along each local axis. All ties fall back to Z.
     Opm::Connection::Direction
-    trajectoryDirection(const external::cvf::Vec3d& lengths,
+    trajectoryDirection(const std::array<double, 3>& lengths,
                         const std::array<double, 3>& dimensions)
     {
         const auto x = std::abs(lengths[0] / dimensions[0]);
@@ -259,7 +253,7 @@ Connection ({},{},{}) (direction '{}') for well {} ignored because
 
     // Calculate permeability thickness Kh for line segment in a cell for x,y,z directions
     std::array<double, 3>
-    permThickness(const external::cvf::Vec3d& effective_connection,
+    permThickness(const std::array<double, 3>& effective_connection,
                   const std::array<double,3>& cell_perm,
                   const double                ntg)
     {
@@ -327,25 +321,27 @@ Connection ({},{},{}) (direction '{}') for well {} ignored because
         return connection_factor;
     }
 
-    void initWellPathGeometry(external::cvf::ref<external::RigWellPath>& wellPathGeometry,
-                              const std::array<std::vector<double>, 3>&  coords,
-                              const std::vector<double>&                 mds,
-                              std::optional<double>                      top_opt = std::nullopt,
-                              std::optional<double>                      bot_opt = std::nullopt)
+    // The points of a trajectory, and their measured depths, from measured
+    // depth top to bot.  The end points are interpolated.
+    std::pair<std::vector<std::array<double, 3>>, std::vector<double>>
+    trajectoryPoints(const std::array<std::vector<double>, 3>& coords,
+                     const std::vector<double>&                mds,
+                     std::optional<double>                     top_opt = std::nullopt,
+                     std::optional<double>                     bot_opt = std::nullopt)
     {
         const double top = top_opt.value_or(mds.front());
         const double bot = bot_opt.value_or(mds.back());
 
         assert((mds.front() <= top) && (top <= bot) && (bot <= mds.back()));
 
-        std::vector<external::cvf::Vec3d> points;
+        std::vector<std::array<double, 3>> points;
         std::vector<double> measured_depths;
 
         points.reserve(coords[0].size());
         measured_depths.reserve(coords[0].size());
 
         // Calculate the x,y,z coordinates of the begin and end of the interval
-        external::cvf::Vec3d p_top, p_bot;
+        std::array<double, 3> p_top, p_bot;
         for (std::size_t i = 0; i < 3; ++i) {
             p_top[i] = Opm::linearInterpolation(mds, coords[i], top);
             p_bot[i] = Opm::linearInterpolation(mds, coords[i], bot);
@@ -356,7 +352,7 @@ Connection ({},{},{}) (direction '{}') for well {} ignored because
 
         for (std::size_t i = 0; i < coords[0].size(); ++i) {
             if ((mds[i] > top) && (mds[i] < bot)) {
-                points.push_back(external::cvf::Vec3d(coords[0][i], coords[1][i], coords[2][i]));
+                points.push_back({ coords[0][i], coords[1][i], coords[2][i] });
                 measured_depths.push_back(mds[i]);
             }
         }
@@ -364,31 +360,21 @@ Connection ({},{},{}) (direction '{}') for well {} ignored because
         points.push_back(p_bot);
         measured_depths.push_back(bot);
 
-        wellPathGeometry->setWellPathPoints(points);
-        wellPathGeometry->setMeasuredDepths(measured_depths);
+        return { std::move(points), std::move(measured_depths) };
     }
 
     // The (I,J,K) location of the first active cell that a trajectory
     // enters, if it enters any.
     std::optional<std::array<int, 3>>
-    firstActiveCell(const std::array<std::vector<double>, 3>&           coords,
-                    const std::vector<double>&                          mds,
-                    const Opm::ScheduleGrid&                            grid,
-                    external::cvf::ref<external::cvf::BoundingBoxTree>& cellSearchTree,
-                    std::optional<double>&                              lengthThreshold)
+    firstActiveCell(const std::array<std::vector<double>, 3>& coords,
+                    const std::vector<double>&                mds,
+                    const Opm::ScheduleGrid&                  grid)
     {
-        external::cvf::ref<external::RigWellPath> path { new external::RigWellPath };
-        initWellPathGeometry(path, coords, mds);
+        const auto& trajectory_grid = grid.get_trajectory_grid();
+        const auto [points, path_mds] = trajectoryPoints(coords, mds);
 
-        const auto* ecl_grid = grid.get_grid();
-
-        external::cvf::ref<external::RigEclipseWellLogExtractor> e {
-            new external::RigEclipseWellLogExtractor { path.p(), *ecl_grid, cellSearchTree, lengthThreshold }
-        };
-        cellSearchTree = e->getCellSearchTree();
-
-        for (const auto& intersection : e->cellIntersectionInfosAlongWellPath()) {
-            const auto ijk = ecl_grid->getIJK(intersection.globCellIndex);
+        for (const auto& crossing : trajectory_grid.crossings(points, path_mds)) {
+            const auto& ijk = crossing.ijk;
 
             if (grid.get_cell(ijk[0], ijk[1], ijk[2]).is_active()) {
                 return ijk;
@@ -925,9 +911,7 @@ The cell ({},{},{}) in well {} is not active and the connection will be ignored)
         // of the first active cell entered by the main branch's trajectory,
         // irrespective of the perforation intervals and record order.
         if (((this->headI < 0) || (this->headJ < 0)) && this->coord.contains(1)) {
-            const auto head = firstActiveCell(this->coord.at(1), this->md.at(1),
-                                              grid, wellTraj.cellSearchTree,
-                                              wellTraj.lengthThreshold);
+            const auto head = firstActiveCell(this->coord.at(1), this->md.at(1), grid);
 
             if (head.has_value()) {
                 if (this->headI < 0) { this->headI = (*head)[0]; }
@@ -994,28 +978,17 @@ The cell ({},{},{}) in well {} is not active and the connection will be ignored)
             connection.removeIntervalContribution(interval);
         }
 
-        // Get the grid
-        const auto& ecl_grid = grid.get_grid();
+        // The grid that the trajectory is intersected with.
+        const auto& trajectory_grid = grid.get_trajectory_grid();
 
         // Calulate the x,y,z coordinates of the begin and end of a perforation
-        initWellPathGeometry(wellTraj.wellPathGeometry,
-                             this->coord.at(branch), mds,
-                             interval.top, interval.bottom);
+        const auto [points, path_mds] = trajectoryPoints(this->coord.at(branch), mds,
+                                                         interval.top, interval.bottom);
 
-        external::cvf::ref<external::RigEclipseWellLogExtractor> e {
-            new external::RigEclipseWellLogExtractor {
-                wellTraj.wellPathGeometry.p(), *ecl_grid, wellTraj.cellSearchTree,
-                wellTraj.lengthThreshold
-            }
-        };
-
-        // Keep the AABB search tree of the grid to avoid redoing an
-        // expensive calulation.
-        wellTraj.cellSearchTree = e->getCellSearchTree();
-
-        // This gives the intersected grid cells IJK, cell face entrance &
-        // exit cell face point and connection length.
-        const auto intersections = e->cellIntersectionInfosAlongWellPath();
+        // This gives the intersected grid cells, the measured depths at
+        // which the trajectory enters and leaves them, and the lengths of
+        // the trajectory in them.
+        const auto intersections = trajectory_grid.crossings(points, path_mds);
         wellTraj.trajectoryConnections.clear();
 
         // The trajectory may enter the same cell more than once.  Collect
@@ -1023,11 +996,11 @@ The cell ({},{},{}) in well {} is not active and the connection will be ignored)
         // order in which the trajectory first enters them.
         auto cell_pieces = std::vector<std::vector<std::size_t>>{};
         {
-            auto cell_slot = std::unordered_map<std::size_t, std::size_t>{};
+            auto cell_slot = std::map<std::array<int, 3>, std::size_t>{};
 
             for (std::size_t is = 0; is < intersections.size(); ++is) {
                 const auto [slot, is_new] =
-                    cell_slot.try_emplace(intersections[is].globCellIndex,
+                    cell_slot.try_emplace(intersections[is].ijk,
                                           cell_pieces.size());
 
                 if (is_new) {
@@ -1050,8 +1023,7 @@ The cell ({},{},{}) in well {} is not active and the connection will be ignored)
 
         for (std::size_t ic = 0; ic < cell_pieces.size(); ++ic) {
             const auto& pieces = cell_pieces[ic];
-            const auto global_index = intersections[pieces.front()].globCellIndex;
-            const auto ijk = ecl_grid->getIJK(global_index);
+            const auto& ijk = intersections[pieces.front()].ijk;
 
             const auto& cell = grid.get_cell(ijk[0], ijk[1], ijk[2]);
 
@@ -1098,7 +1070,7 @@ The cell ({},{},{}) in well {} is not active and the connection will be ignored)
             }
 
             auto direction = trajectoryDirection(
-                intersections[pieces.front()].intersectionLengthsInCellCS, cell.dimensions);
+                intersections[pieces.front()].lengthInCell, cell.dimensions);
             auto strongest_crossing_cf = -1.0;
 
             if (ctf_kind == Connection::CTFKind::DeckValue) {
@@ -1114,7 +1086,7 @@ The cell ({},{},{}) in well {} is not active and the connection will be ignored)
                 // trajectory in the cell contributes.
                 for (const auto is : pieces) {
                     const auto& connection_vector =
-                        intersections[is].intersectionLengthsInCellCS;
+                        intersections[is].lengthInCell;
 
                     const auto perm_thickness =
                         permThickness(connection_vector, cell_perm, props->ntg);
@@ -1123,7 +1095,10 @@ The cell ({},{},{}) in well {} is not active and the connection will be ignored)
                         connectionFactor(cell_perm, cell.dimensions, props->ntg,
                                          perm_thickness, rw, skin_factor);
 
-                    ctf_props.connection_length += connection_vector.length();
+                    ctf_props.connection_length +=
+                        std::sqrt(connection_vector[0] * connection_vector[0] +
+                                  connection_vector[1] * connection_vector[1] +
+                                  connection_vector[2] * connection_vector[2]);
 
                     const auto crossing_cf = std::hypot(connection_factor[0],
                                                         connection_factor[1],

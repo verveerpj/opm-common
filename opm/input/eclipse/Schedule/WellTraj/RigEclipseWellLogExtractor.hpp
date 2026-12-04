@@ -22,15 +22,13 @@
 #include <external/resinsight/ReservoirDataModel/RigWellLogExtractor.h>
 #include <external/resinsight/LibGeometry/cvfBoundingBoxTree.h>
 
-#include <opm/input/eclipse/EclipseState/Grid/EclipseGrid.hpp>
-#include <opm/input/eclipse/Schedule/ScheduleGrid.hpp>
-
+#include <array>
 #include <cstddef>
 #include <optional>
+#include <vector>
 
 namespace Opm {
 class EclipseGrid;
-class ScheduleGrid;
 }
 
 namespace external {

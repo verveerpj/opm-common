@@ -40,9 +40,6 @@
 #include <opm/input/eclipse/Parser/ParserKeywords/C.hpp>
 #include <opm/input/eclipse/Parser/ParserKeywords/W.hpp>
 
-#include <external/resinsight/LibGeometry/cvfBoundingBoxTree.h>
-#include <external/resinsight/ReservoirDataModel/RigWellPath.h>
-
 #include "../HandlerContext.hpp"
 #include "WellTrajInfo.hpp"
 
@@ -197,8 +194,6 @@ namespace
                 checkPerforationInterval(interval, well_intervals, existing_connections,
                                          name, handlerContext);
                 well_intervals.push_back(interval);
-
-                wellTraj.wellPathGeometry = new external::RigWellPath;
 
                 auto connections = std::make_shared<WellConnections>(well.getConnections());
                 auto sequence_index_offset = std::size_t{0};

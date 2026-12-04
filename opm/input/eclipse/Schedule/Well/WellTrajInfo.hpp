@@ -22,19 +22,12 @@
 
 #include <opm/input/eclipse/Schedule/MSW/Compsegs.hpp>
 
-#include <external/resinsight/LibGeometry/cvfBoundingBoxTree.h>
-#include <external/resinsight/ReservoirDataModel/RigWellPath.h>
-
-#include <optional>
 #include <vector>
 
 namespace Opm {
 
 struct WellTrajInfo
 {
-    external::cvf::ref<external::cvf::BoundingBoxTree> cellSearchTree;
-    std::optional<double> lengthThreshold;
-    external::cvf::ref<external::RigWellPath> wellPathGeometry;
     // COMPSEGS-like rows for the current COMPTRAJ record, one per crossing.
     std::vector<Compsegs::TrajectoryConnection> trajectoryConnections;
 };
