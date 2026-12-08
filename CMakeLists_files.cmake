@@ -338,6 +338,7 @@ list(APPEND MAIN_SOURCE_FILES
   opm/input/eclipse/Schedule/Well/WVFPEXP.cpp
   opm/input/eclipse/Schedule/WellTraj/RigEclipseWellLogExtractor.cpp
   opm/input/eclipse/Schedule/WellTraj/TrajectoryGrid.cpp
+  opm/input/eclipse/Schedule/WellTraj/TrajectoryWellExport.cpp
   opm/input/eclipse/Units/Dimension.cpp
   opm/input/eclipse/Units/UnitSystem.cpp
   opm/input/eclipse/Utility/Functional.cpp
@@ -690,6 +691,7 @@ list(APPEND TEST_SOURCE_FILES
   tests/parser/TestTrackOrderingTSP.cpp
   tests/parser/ThresholdPressureTest.cpp
   tests/parser/TracerTests.cpp
+  tests/parser/TrajectoryWellExportTests.cpp
   tests/parser/TransMultTests.cpp
   tests/parser/TuningTests.cpp
   tests/parser/UDQTests.cpp
@@ -1309,6 +1311,7 @@ list(APPEND PUBLIC_HEADER_FILES
   opm/input/eclipse/Schedule/Well/WellTestConfig.hpp
   opm/input/eclipse/Schedule/Well/WellTestState.hpp
   opm/input/eclipse/Schedule/Well/WellTracerProperties.hpp
+  opm/input/eclipse/Schedule/WellTraj/TrajectoryWellExport.hpp
   opm/input/eclipse/Schedule/WriteRestartFileEvents.hpp
   opm/input/eclipse/Units/Dimension.hpp
   opm/input/eclipse/Units/UnitSystem.hpp
