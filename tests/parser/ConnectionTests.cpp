@@ -1579,6 +1579,13 @@ END
             .to_si(Opm::UnitSystem::measure::effective_Kh, kh);
     }
 
+    /// Convert a D-factor from the deck's units.
+    double siDFactor(const Opm::Deck& deck, const double d_factor)
+    {
+        return deck.getActiveUnitSystem()
+            .to_si(Opm::UnitSystem::measure::dfactor, d_factor);
+    }
+
     Opm::Schedule comptrajSchedule(const Opm::Deck& deck)
     {
         const auto es = Opm::EclipseState { deck };
@@ -2356,21 +2363,72 @@ BOOST_AUTO_TEST_CASE(Comptraj_D_Factor_Combination_Depends_On_Sign)
     // Well-level D-factors: CF-weighted mean, since WDFAC distributes the
     // value using the CF of the combined connection.
     {
-        const auto sched = comptrajSchedule(comptrajDeck(weltraj_u_shape + visits(2.0, 4.0)));
+        const auto deck = comptrajDeck(weltraj_u_shape + visits(2.0, 4.0));
+        const auto sched = comptrajSchedule(deck);
         BOOST_CHECK_CLOSE(reenteredConnection(sched).dFactor(),
-                          (10.0*2.0 + 30.0*4.0) / 40.0, 1.0e-8);
+                          siDFactor(deck, (10.0*2.0 + 30.0*4.0) / 40.0), 1.0e-8);
     }
 
     // Connection-level D-factors: CF-weighted mean divided by the number
     // of contributions.
     {
-        const auto sched = comptrajSchedule(comptrajDeck(weltraj_u_shape + visits(-2.0, -4.0)));
+        const auto deck = comptrajDeck(weltraj_u_shape + visits(-2.0, -4.0));
+        const auto sched = comptrajSchedule(deck);
         BOOST_CHECK_CLOSE(reenteredConnection(sched).dFactor(),
-                          -(10.0*2.0 + 30.0*4.0) / (2 * 40.0), 1.0e-8);
+                          siDFactor(deck, -(10.0*2.0 + 30.0*4.0) / (2 * 40.0)), 1.0e-8);
     }
 
     BOOST_CHECK_THROW(comptrajSchedule(comptrajDeck(weltraj_u_shape + visits(2.0, -4.0))),
                       Opm::OpmInputError);
+}
+
+BOOST_AUTO_TEST_CASE(Comptraj_D_Factor_Is_Used_Like_In_COMPDAT)
+{
+    // A D-factor given in COMPTRAJ is in the deck's units, and it makes the
+    // well use the D-factors of its connections, as for COMPDAT.  Both for a
+    // well-level (positive) and for a connection-level (negative) D-factor.
+    const auto welspecs = std::string { R"(WELSPECS
+  'V' 'G' 2 2 2000.0 OIL /
+/
+)" };
+
+    for (const auto d_factor : { 1.0e-5, -1.0e-5 }) {
+        BOOST_TEST_CONTEXT("D-factor " << d_factor) {
+            const auto sched = comptrajSchedule(comptrajDeck(welspecs + fmt::format(R"(WELTRAJ
+  'V' 1 150 150 1990 1990 /
+  'V' 1 150 150 2040 2040 /
+/
+COMPTRAJ
+  'V' 1 2000 2030 2* 1* 1* 1* 0.25 1* 0.5 {} /
+/
+)", d_factor)));
+
+            const auto reference = comptrajSchedule(comptrajDeck(welspecs + fmt::format(R"(COMPDAT
+  'V' 2 2 1 3 OPEN 1* 1* 0.25 1* 0.5 {} Z /
+/
+)", d_factor)));
+
+            const auto& wdfac = sched.getWell("V", 0).getWDFAC();
+            const auto& native_wdfac = reference.getWell("V", 0).getWDFAC();
+            BOOST_CHECK(native_wdfac.useDFactor());
+            BOOST_CHECK(wdfac.useDFactor());
+
+            // Not evaluated for connection D-factors.
+            const auto rhoGS = []() { return 1.0; };
+            const auto gas_visc = []() { return 1.0e-5; };
+
+            for (int k = 0; k < 3; ++k) {
+                const auto& conn =
+                    connectionAt(sched.getWell("V", 0).getConnections(), 1, 1, k);
+                const auto& native =
+                    connectionAt(reference.getWell("V", 0).getConnections(), 1, 1, k);
+
+                BOOST_CHECK_CLOSE(conn.dFactor(), native.dFactor(), 1.0e-8);
+                BOOST_CHECK_CLOSE(wdfac.getDFactor(rhoGS, gas_visc, conn),
+                                  native_wdfac.getDFactor(rhoGS, gas_visc, native), 1.0e-8);
+            }
+        }
+    }
 }
 
 BOOST_AUTO_TEST_CASE(Comptraj_CTF_Properties_Match_COMPDAT)
