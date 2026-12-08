@@ -2373,6 +2373,122 @@ BOOST_AUTO_TEST_CASE(Comptraj_D_Factor_Combination_Depends_On_Sign)
                       Opm::OpmInputError);
 }
 
+BOOST_AUTO_TEST_CASE(Comptraj_CTF_Properties_Match_COMPDAT)
+{
+    // A vertical well through column (2,2) and a horizontal well along row
+    // 3 of the middle layer, which completely crosses cells (2,3,2) to
+    // (4,3,2).  The connections in completely crossed cells must have the
+    // properties of the COMPDAT connections in the same cells.  WDFACCOR
+    // comes first, so its correlation must also apply to connections
+    // created after it.
+    const auto wells = std::string { R"(WELSPECS
+  'V' 'G' 2 2 2000.0 OIL /
+  'H' 'G' 2 3 2015.0 OIL /
+/
+WDFACCOR
+  'V' 1.0E-4 -1.1 0.5 /
+  'H' 1.0E-4 -1.1 0.5 /
+/
+)" };
+
+    const auto sched = comptrajSchedule(comptrajDeck(wells + R"(WELTRAJ
+-- WELL BRANCH   X      Y      TVD     MD
+  'V'     1     150    150    1990    1990 /
+  'V'     1     150    150    2040    2040 /
+  'H'     1      50    250    2015       0 /
+  'H'     1     450    250    2015     400 /
+/
+COMPTRAJ
+-- WELL BRANCH  TOP    BOT   REF NO STATE SAT   CF   DIAM   KH  SKIN
+  'V'     1    2000   2030   2*     1*    1*    1*  0.25   1*   0.5 /
+  'H'     1       0    400   2*     1*    1*    1*  0.25   1*   0.5 /
+/
+)"));
+
+    const auto reference = comptrajSchedule(comptrajDeck(wells + R"(COMPDAT
+-- WELL  I  J  K1  K2  STATE SAT   CF   DIAM   KH  SKIN   D  DIR
+  'V'    2  2  1   3   OPEN  1*    1*  0.25   1*   0.5  1*   Z  /
+  'H'    2  3  2   2   OPEN  1*    1*  0.25   1*   0.5  1*   X  /
+  'H'    3  3  2   2   OPEN  1*    1*  0.25   1*   0.5  1*   X  /
+  'H'    4  3  2   2   OPEN  1*    1*  0.25   1*   0.5  1*   X  /
+/
+)"));
+
+    const auto check = [&sched, &reference](const std::string& well,
+                                            const int i, const int j, const int k)
+    {
+        BOOST_TEST_CONTEXT("Well " << well << ", cell (" << i + 1 << ','
+                           << j + 1 << ',' << k + 1 << ')')
+        {
+            const auto& actual =
+                connectionAt(sched.getWell(well, 0).getConnections(), i, j, k);
+            const auto& native =
+                connectionAt(reference.getWell(well, 0).getConnections(), i, j, k);
+
+            BOOST_CHECK(actual.dir() == native.dir());
+
+            const auto& a = actual.ctfProperties();
+            const auto& n = native.ctfProperties();
+            BOOST_CHECK_CLOSE(a.CF, n.CF, 1.0e-8);
+            BOOST_CHECK_CLOSE(a.Kh, n.Kh, 1.0e-8);
+            BOOST_CHECK_CLOSE(a.Ke, n.Ke, 1.0e-8);
+            BOOST_CHECK_CLOSE(a.rw, n.rw, 1.0e-8);
+            BOOST_CHECK_CLOSE(a.r0, n.r0, 1.0e-8);
+            BOOST_CHECK_CLOSE(a.re, n.re, 1.0e-8);
+            BOOST_CHECK_CLOSE(a.connection_length, n.connection_length, 1.0e-8);
+            BOOST_CHECK_CLOSE(a.peaceman_denom, n.peaceman_denom, 1.0e-8);
+
+            BOOST_CHECK_GT(n.static_dfac_corr_coeff, 0.0);
+            BOOST_CHECK_CLOSE(a.static_dfac_corr_coeff, n.static_dfac_corr_coeff, 1.0e-8);
+        }
+    };
+
+    for (int k = 0; k < 3; ++k) {
+        check("V", 1, 1, k);
+    }
+
+    for (int i = 1; i < 4; ++i) {
+        check("H", i, 2, 1);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(Comptraj_CSKIN_Gives_The_CF_Of_The_New_Skin_Factor)
+{
+    // For a vertical trajectory, a skin factor changed by CSKIN gives the
+    // connection factor that COMPTRAJ gives for that skin factor.
+    const auto trajectory = std::string { R"(WELSPECS
+  'V' 'G' 2 2 2000.0 OIL /
+/
+WELTRAJ
+  'V' 1 150 150 1990 1990 /
+  'V' 1 150 150 2040 2040 /
+/
+)" };
+
+    const auto comptraj = [](const double skin)
+    {
+        return fmt::format("COMPTRAJ\n  'V' 1 2000 2030 2* 1* 1* 1* 0.25 1* {} /\n/\n", skin);
+    };
+
+    for (const auto& [initial, changed] : { std::pair { 0.5, 2.0 }, std::pair { 2.0, 0.5 } }) {
+        BOOST_TEST_CONTEXT("CSKIN from " << initial << " to " << changed) {
+            const auto cskin =
+                comptrajSchedule(comptrajDeck(trajectory + comptraj(initial) +
+                                              fmt::format("CSKIN\n  'V' 4* {} /\n/\n", changed)));
+            const auto direct = comptrajSchedule(comptrajDeck(trajectory + comptraj(changed)));
+
+            const auto& actual = cskin.getWell("V", 0).getConnections();
+            const auto& expected = direct.getWell("V", 0).getConnections();
+            BOOST_REQUIRE_EQUAL(actual.size(), expected.size());
+
+            for (std::size_t i = 0; i < actual.size(); ++i) {
+                BOOST_CHECK_CLOSE(actual[i].skinFactor(), changed, 1.0e-8);
+                BOOST_CHECK_CLOSE(actual[i].CF(), expected[i].CF(), 1.0e-8);
+            }
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(Comptraj_Interval_Wholly_Within_One_Cell_Creates_Connection)
 {
     const auto schedule = R"(WELSPECS

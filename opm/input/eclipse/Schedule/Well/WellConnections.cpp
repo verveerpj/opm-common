@@ -1091,8 +1091,6 @@ The cell ({},{},{}) in well {} is not active and the connection will be ignored)
             ctf_props.rw = rw;
             ctf_props.skin_factor = skin_factor;
             ctf_props.d_factor = d_factor;
-            ctf_props.r0 = -1.0;
-            ctf_props.re = -1.0;
 
             if (defaultSatTable) {
                 satTableId = props->satnum;
@@ -1181,12 +1179,16 @@ The interval from {:g} to {:g} of branch {} of well {} yields a zero or non-repr
                 continue;
             }
 
-            // Todo: check what needs to be done for polymerMW module, see
-            // loadCOMPDAT used by the PolymerMW module
-
             {
                 const auto K = permComponents(direction, cell_perm);
                 ctf_props.Ke = std::sqrt(K[0] * K[1]);
+
+                // Area equivalent radius of the grid block across the
+                // connection direction, as for COMPDAT.  Used by the
+                // PolymerMW module.
+                constexpr auto angle = 2 * std::numbers::pi;
+                const auto D = effectiveExtent(direction, props->ntg, cell.dimensions);
+                ctf_props.re = std::sqrt(D[0] * D[1] / angle * 2);
             }
 
             for (const auto is : pieces) {

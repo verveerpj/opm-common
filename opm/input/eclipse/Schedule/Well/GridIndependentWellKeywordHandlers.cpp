@@ -209,6 +209,13 @@ namespace
                                           handlerContext.keyword.location(),
                                           wellTraj);
 
+                // As for COMPDAT, the well's D-factor correlation applies
+                // whether WDFACCOR comes before or after COMPTRAJ.  Changing
+                // the intervals perforating a cell recombines the properties
+                // of its connection, so the correlation is applied to all
+                // connections.
+                connections->applyDFactorCorrelation(handlerContext.grid, well.getWDFAC());
+
                 if (well.isMultiSegment()) {
                     if (well.getSegments().size() <= 1) {
                         const auto msg = fmt::format(

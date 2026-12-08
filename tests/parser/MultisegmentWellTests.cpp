@@ -3069,6 +3069,17 @@ COMPSEGS
                     BOOST_CHECK_CLOSE(actual.CF(), native.CF(), 0.1);
                     BOOST_CHECK_CLOSE(actual.Kh(), native.Kh(), 0.1);
 
+                    // Both inputs derive the Peaceman denominator and r0
+                    // from CF and Kh, as COMPDAT does when both are given,
+                    // and re from the cell and the connection direction.
+                    // The logarithm in Peaceman's formula amplifies the CF
+                    // difference in r0 about sevenfold, which stays within
+                    // the tolerance.
+                    BOOST_CHECK_CLOSE(actual.ctfProperties().peaceman_denom,
+                                      native.ctfProperties().peaceman_denom, 0.1);
+                    BOOST_CHECK_CLOSE(actual.r0(), native.r0(), 0.1);
+                    BOOST_CHECK_CLOSE(actual.re(), native.re(), 1.0e-8);
+
                     // The completion numbers follow the COMPTRAJ records and
                     // the cells along each trajectory: 1-9 on the main branch
                     // of PROD and 10-13 on its lateral.  The classic input
