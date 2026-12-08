@@ -84,7 +84,8 @@
       "item": 13,
       "name": "D_FACTOR",
       "value_type": "DOUBLE",
-      "dimension": "1"
+      "dimension": "Time/GasSurfaceVolume",
+      "default": 0
     }
   ]
 }

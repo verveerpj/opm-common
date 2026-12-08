@@ -30,6 +30,7 @@
 #include <opm/input/eclipse/Schedule/ScheduleState.hpp>
 #include <opm/input/eclipse/Schedule/ScheduleStatic.hpp>
 #include <opm/input/eclipse/Schedule/Well/Connection.hpp>
+#include <opm/input/eclipse/Schedule/Well/WDFAC.hpp>
 #include <opm/input/eclipse/Schedule/Well/Well.hpp>
 #include <opm/input/eclipse/Schedule/Well/WellConnections.hpp>
 
@@ -267,6 +268,12 @@ namespace
                 well.updateHead(connections->getHeadI(), connections->getHeadJ());
                 if (well.updateConnections(std::move(connections), handlerContext.grid)) {
                     handlerContext.record_well_structure_change();
+
+                    // As for COMPDAT, non-zero D-factors make the well use
+                    // the D-factors of its connections.
+                    auto wdfac = std::make_shared<WDFAC>(well.getWDFAC());
+                    wdfac->updateWDFACType(well.getConnections());
+                    well.updateWDFAC(std::move(wdfac));
                 }
 
                 if (well.getConnections().empty()) {
