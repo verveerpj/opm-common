@@ -519,14 +519,11 @@ namespace Opm
                 combined.d_factor /= num_contributions;
             }
 
-            // Radii are taken as is. Effective permeability is set to that
-            // of the strongest crossing by combineIntervalContributions().
-            combined.Ke = contributions.front().ctf.Ke;
-            combined.r0 = contributions.front().ctf.r0;
-            combined.re = contributions.front().ctf.re;
-
-            // peaceman_denom and static_dfac_corr_coeff are not set for
-            // trajectory-based connections and are left at zero.
+            // The effective permeability, both radii and the Peaceman
+            // denominator are set by combineIntervalContributions().  The
+            // D-factor correlation coefficient depends on the porosity of
+            // the cell and on the well's D-factor correlation, so it is set
+            // by WellConnections::applyDFactorCorrelation().
 
             return combined;
         }
@@ -577,6 +574,15 @@ namespace Opm
             contributions, {}, &IntervalContribution::strongest_crossing_cf);
         this->direction = strongest->direction;
         this->ctf_properties_.Ke = strongest->ctf.Ke;
+        this->ctf_properties_.re = strongest->ctf.re;
+
+        // As for COMPDAT with both CF and Kh given, the Peaceman
+        // denominator and the pressure equivalent radius are those implied
+        // by the connection's CF and Kh.
+        auto& ctf = this->ctf_properties_;
+        ctf.peaceman_denom = 2 * std::numbers::pi * ctf.Kh / ctf.CF;
+        ctf.r0 = RestartIO::RstConnection::inverse_peaceman(ctf.CF, ctf.Kh, ctf.rw,
+                                                            ctf.skin_factor);
 
         // The transmissibility factor only counts as calculated if no part
         // of it was given in the input.
