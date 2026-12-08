@@ -140,6 +140,7 @@ ScheduleState::ScheduleState(const ScheduleState& src, const time_point& start_t
     this->m_wellcompletion_events.reset();
     this->m_geo_keywords.clear();
     this->target_wellpi.clear();
+    this->trajectory_wells = {};
     this->m_save_step = false;
 
     {
@@ -406,6 +407,7 @@ bool ScheduleState::operator==(const ScheduleState& other) const {
         && this->wcycle() == other.wcycle()
         && this->wlist_tracker() == other.wlist_tracker()
         && this->wells == other.wells
+        && this->trajectory_wells == other.trajectory_wells
         && this->satelliteProduction == other.satelliteProduction
         && this->satelliteInjection == other.satelliteInjection
         && this->injectionNetwork == other.injectionNetwork
@@ -437,6 +439,7 @@ ScheduleState ScheduleState::serializationTestObject() {
     ts.vfpinj = map_member<int, VFPInjTable>::serializationTestObject();
     ts.gptable = map_member<int, GasPlantTable>::serializationTestObject();
     ts.groups = map_member<std::string, Group>::serializationTestObject();
+    ts.trajectory_wells = map_member<std::string, Well>::serializationTestObject();
     ts.m_events = Events::serializationTestObject();
     ts.m_nupcol = Nupcol::serializationTestObject();
     ts.m_lgr_active = {{"LGR1", false}, {"LGR2", true}};

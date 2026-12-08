@@ -72,8 +72,10 @@
 #include <opm/input/eclipse/Schedule/UDQ/UDQActive.hpp>
 #include <opm/input/eclipse/Schedule/UDQ/UDQConfig.hpp>
 #include <opm/input/eclipse/Schedule/VFPProdTable.hpp>
+#include <opm/input/eclipse/Schedule/Well/Connection.hpp>
 #include <opm/input/eclipse/Schedule/Well/WList.hpp>
 #include <opm/input/eclipse/Schedule/Well/WListManager.hpp>
+#include <opm/input/eclipse/Schedule/Well/Well.hpp>
 #include <opm/input/eclipse/Schedule/Well/WellBrineProperties.hpp>
 #include <opm/input/eclipse/Schedule/Well/WellConnections.hpp>
 #include <opm/input/eclipse/Schedule/Well/WellControlTracker.hpp>
@@ -123,6 +125,7 @@
 #include <initializer_list>
 #include <iostream>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -669,6 +672,37 @@ void check_compsegs_and_comptraj_consistency(const Opm::WelSegsSet& welsegs,
     );
 }
 
+/// Wells of a report step, keyed by well name.
+using WellPointers = std::unordered_map<std::string, std::shared_ptr<Opm::Well>>;
+
+WellPointers wellPointers(const Opm::ScheduleState& state)
+{
+    auto wells = WellPointers{};
+    for (const auto& [name, well] : state.wells) {
+        wells.emplace(name, well);
+    }
+
+    return wells;
+}
+
+/// Capture the trajectory wells that a keyword changed, as it left them.
+///
+/// Keyword handlers update a well by replacing its object, so a changed
+/// well is one whose object differs from the one in \p before.
+void captureTrajectoryWells(Opm::ScheduleState& state, const WellPointers& before)
+{
+    for (const auto& [name, well] : state.wells) {
+        const auto previous = before.find(name);
+        if ((previous != before.end()) && (previous->second == well)) {
+            continue;
+        }
+
+        if (std::ranges::any_of(well->getConnections(), &Opm::Connection::fromTrajectory)) {
+            state.trajectory_wells.update(name, well);
+        }
+    }
+}
+
 }// end anonymous namespace
 
 namespace Opm
@@ -843,6 +877,15 @@ void Schedule::iterateScheduleSection(std::size_t load_start, std::size_t load_e
                 }
 
                 logger(fmt::format("Processing keyword {} at line {}", location.keyword, location.lineno));
+
+                // Trajectory wells are captured as COMPTRAJ and WELSEGS leave
+                // them, before later keywords of the report step modify them.
+                const auto trajectory_keyword = keyword.is<ParserKeywords::COMPTRAJ>()
+                    || keyword.is<ParserKeywords::WELSEGS>();
+                const auto wells_before = trajectory_keyword
+                    ? wellPointers(this->snapshots[report_step])
+                    : WellPointers{};
+
                 this->handleKeyword(report_step,
                                     block,
                                     keyword,
@@ -860,6 +903,11 @@ void Schedule::iterateScheduleSection(std::size_t load_start, std::size_t load_e
                                     &connection_order_wells,
                                     well_controls,
                                     &msw_tracker);
+
+                if (trajectory_keyword) {
+                    captureTrajectoryWells(this->snapshots[report_step], wells_before);
+                }
+
                 keyword_index++;
             }
 

@@ -652,6 +652,15 @@ namespace Opm {
         map_member<std::string, Group> groups;
         map_member<std::string, Well> wells;
 
+        /// Wells defined by WELTRAJ/COMPTRAJ, as this report step's COMPTRAJ
+        /// and WELSEGS keywords leave them.
+        ///
+        /// Each well is captured right after the last of these keywords that
+        /// changes it, before later keywords of the report step modify it.
+        /// Allows exporting equivalent COMPDAT, WELSEGS and COMPSEGS
+        /// keywords.  Not carried over to the next report step.
+        map_member<std::string, Well> trajectory_wells;
+
         /// Group level satellite production rates.
         map_member<std::string, GSatProd> satelliteProduction;
 
@@ -723,6 +732,7 @@ namespace Opm {
             serializer(gptable);
             serializer(groups);
             serializer(wells);
+            serializer(trajectory_wells);
             serializer(this->satelliteProduction);
             serializer(this->satelliteInjection);
             serializer(this->injectionNetwork);
