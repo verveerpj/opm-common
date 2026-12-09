@@ -2600,6 +2600,35 @@ BOOST_AUTO_TEST_CASE(Comptraj_Depth_Reference_Other_Than_MD_Is_Reported)
     }
 }
 
+BOOST_AUTO_TEST_CASE(Comptraj_Completion_Number_Is_Reported_As_Ignored)
+{
+    const auto comptraj = [](const std::string& complnum)
+    {
+        return fmt::format("COMPTRAJ\n  'W1' 1 2005 2025 1* {} OPEN 1* 1* 0.25 1* 0 /\n/\n", complnum);
+    };
+
+    {
+        const auto warnings = comptrajWarnings(comptrajDeck(weltraj_two_branches + comptraj("1*")));
+
+        BOOST_CHECK_MESSAGE(warnings.find("The completion number") == std::string::npos, warnings);
+    }
+
+    // Each connection gets its own completion number, so a completion number
+    // of one is ignored too.
+    for (const auto complnum : { 1, 2 }) {
+        BOOST_TEST_CONTEXT("Completion number " << complnum) {
+            const auto warnings = comptrajWarnings(comptrajDeck(weltraj_two_branches +
+                                                                comptraj(std::to_string(complnum))));
+
+            const auto warning = fmt::format("The completion number {} of the perforation interval "
+                                             "from 2005 to 2025 of branch 1 of well W1 is not "
+                                             "supported and is ignored", complnum);
+
+            BOOST_CHECK_MESSAGE(warnings.find(warning) != std::string::npos, warnings);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(Comptraj_Interval_Wholly_Within_One_Cell_Creates_Connection)
 {
     const auto schedule = R"(WELSPECS
