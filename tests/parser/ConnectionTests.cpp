@@ -2547,6 +2547,59 @@ WELTRAJ
     }
 }
 
+namespace {
+
+    /// Warnings issued while creating the schedule of \p deck.
+    std::string comptrajWarnings(const Opm::Deck& deck)
+    {
+        std::ostringstream warnings;
+        Opm::OpmLog::addBackend("STREAM",
+                                std::make_shared<Opm::StreamLog>(warnings, Opm::Log::MessageType::Warning));
+
+        try {
+            comptrajSchedule(deck);
+        }
+        catch (...) {
+            Opm::OpmLog::removeBackend("STREAM");
+            throw;
+        }
+
+        Opm::OpmLog::removeBackend("STREAM");
+
+        return warnings.str();
+    }
+
+} // Anonymous namespace
+
+BOOST_AUTO_TEST_CASE(Comptraj_Depth_Reference_Other_Than_MD_Is_Reported)
+{
+    const auto comptraj = [](const std::string& ref)
+    {
+        return fmt::format("COMPTRAJ\n  'W1' 1 2005 2025 {} 1* OPEN 1* 1* 0.25 1* 0 /\n/\n", ref);
+    };
+
+    const auto warning = std::string { "The depth reference TVD of the perforation interval "
+                                       "from 2005 to 2025 of branch 1 of well W1 is not supported" };
+
+    for (const auto* units : { "METRIC", "FIELD" }) {
+        BOOST_TEST_CONTEXT(units) {
+            // Measured depth is the default and the only supported reference.
+            for (const auto* ref : { "1*", "MD" }) {
+                const auto warnings =
+                    comptrajWarnings(comptrajDeck(weltraj_two_branches + comptraj(ref), {}, units));
+
+                BOOST_CHECK_MESSAGE(warnings.find("The depth reference") == std::string::npos,
+                                    warnings);
+            }
+
+            const auto warnings =
+                comptrajWarnings(comptrajDeck(weltraj_two_branches + comptraj("TVD"), {}, units));
+
+            BOOST_CHECK_MESSAGE(warnings.find(warning) != std::string::npos, warnings);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(Comptraj_Interval_Wholly_Within_One_Cell_Creates_Connection)
 {
     const auto schedule = R"(WELSPECS
