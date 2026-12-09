@@ -37,6 +37,7 @@
 #include <opm/input/eclipse/Units/UnitSystem.hpp>
 
 #include <opm/input/eclipse/Deck/DeckKeyword.hpp>
+#include <opm/input/eclipse/Deck/DeckRecord.hpp>
 
 #include <opm/input/eclipse/Parser/ParserKeywords/C.hpp>
 #include <opm/input/eclipse/Parser/ParserKeywords/W.hpp>
@@ -82,6 +83,43 @@ namespace
         }
 
         return msg;
+    }
+
+    /// Warn about items of a COMPTRAJ record that OPM Flow does not support.
+    ///
+    /// \param[in] record COMPTRAJ record.
+    ///
+    /// \param[in] wellNamePattern Well name or pattern of the record.
+    ///
+    /// \param[in] handlerContext Context of the current keyword.
+    void warnUnsupportedItems(const DeckRecord&     record,
+                              const std::string&    wellNamePattern,
+                              const HandlerContext& handlerContext)
+    {
+        using Kw = ParserKeywords::COMPTRAJ;
+
+        // The keyword location does not identify the record, the interval
+        // does.
+        const auto interval = fmt::format("the perforation interval from {:g} to {:g} "
+                                          "of branch {} of well {}",
+                                          record.getItem<Kw::PERF_TOP>().get<double>(0),
+                                          record.getItem<Kw::PERF_BOT>().get<double>(0),
+                                          record.getItem<Kw::BRANCH_NUMBER>().get<int>(0),
+                                          wellNamePattern);
+
+        const auto warn = [&handlerContext](const std::string& problem)
+        {
+            const auto msg = fmt::format(R"(Problem with keyword {{keyword}}:
+In {{file}} line {{line}}
+{})", problem);
+
+            OpmLog::warning(OpmInputError::format(msg, handlerContext.keyword.location()));
+        };
+
+        if (const auto ref = record.getItem<Kw::PERF_REF>().getTrimmedString(0); ref != "MD") {
+            warn(fmt::format("The depth reference {} of {} is not supported. Its bounds "
+                             "are interpreted as measured depths (MD).", ref, interval));
+        }
     }
 
     using PerforationInterval = Connection::PerforationInterval;
@@ -171,6 +209,8 @@ namespace
         for (const auto& record : handlerContext.keyword) {
             const auto wellNamePattern = record.getItem<Kw::WELL>().getTrimmedString(0);
             const auto wellnames = handlerContext.wellNames(wellNamePattern, false);
+
+            warnUnsupportedItems(record, wellNamePattern, handlerContext);
 
             for (const auto& name : wellnames) {
                 auto well = handlerContext.state().wells.get(name);
