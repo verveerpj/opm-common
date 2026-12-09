@@ -32,7 +32,7 @@
       "item": 5,
       "name": "PERF_REF",
       "value_type": "STRING",
-      "default": "TVD",
+      "default": "MD",
       "comment": "Not used"
     },
     {
