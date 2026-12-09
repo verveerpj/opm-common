@@ -120,6 +120,14 @@ In {{file}} line {{line}}
             warn(fmt::format("The depth reference {} of {} is not supported. Its bounds "
                              "are interpreted as measured depths (MD).", ref, interval));
         }
+
+        if (const auto& complnum = record.getItem<Kw::COMPLETION_NUMBER>();
+            ! complnum.defaultApplied(0))
+        {
+            warn(fmt::format("The completion number {} of {} is not supported and is ignored. "
+                             "Each connection gets its own completion number.",
+                             complnum.get<int>(0), interval));
+        }
     }
 
     using PerforationInterval = Connection::PerforationInterval;
